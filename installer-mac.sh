@@ -28,7 +28,8 @@ MAPPE="$(mktemp -d -t enkeltregnskap)"
 trap 'rm -rf "$MAPPE"' EXIT
 
 si "Laster ned EnkeltRegnskap …"
-curl -fL --progress-bar "$URL/$ZIP" -o "$MAPPE/$ZIP" || stopp "Nedlastingen feilet. Sjekk nettet og prøv igjen."
+fremdrift="-sS"; [ -t 1 ] && fremdrift="--progress-bar"  # fremdriftslinje bare i Terminal, ikke i loggfila
+curl -fL "$fremdrift" "$URL/$ZIP" -o "$MAPPE/$ZIP" || stopp "Nedlastingen feilet. Sjekk nettet og prøv igjen."
 curl -fsSL "$URL/SHA256SUMS" -o "$MAPPE/SHA256SUMS" || stopp "Fant ikke sjekksummen. Prøv igjen om litt."
 
 forventet="$(grep " $ZIP\$" "$MAPPE/SHA256SUMS" | awk '{print $1}')"
@@ -40,17 +41,22 @@ ditto -x -k "$MAPPE/$ZIP" "$MAPPE/ut"
 [ -d "$MAPPE/ut/$APP" ] || stopp "Fant ikke appen i nedlastingen. Ingenting er installert."
 codesign --verify --deep --strict "$MAPPE/ut/$APP" 2>/dev/null || stopp "Appens signatur stemmer ikke. Ingenting er installert."
 
-# Avslutt appen hvis den kjører, så den kan byttes ut.
-if pgrep -f "/$APP/Contents/MacOS/" >/dev/null 2>&1; then
+# Avslutt appen hvis den kjører, så den kan byttes ut. «pgrep -a»: ellers hoppes appen over når det er den som
+# startet skriptet («Oppdater nå» i appen), fordi pgrep som standard utelater sine egne foreldreprosesser.
+if pgrep -af "/$APP/Contents/MacOS/" >/dev/null 2>&1; then
   si "Avslutter EnkeltRegnskap som kjører …"
-  port="$(cat "$HOME/Library/Application Support/EnkeltRegnskap/kjorer.port" 2>/dev/null || echo 8765)"
+  port="$(cat "${DATA_DIR:-$HOME/Library/Application Support/EnkeltRegnskap}/kjorer.port" 2>/dev/null || echo 8765)"
   curl -fs -X POST "http://127.0.0.1:${port}/api/avslutt" >/dev/null 2>&1 || true
-  for _ in $(seq 1 20); do pgrep -f "/$APP/Contents/MacOS/" >/dev/null 2>&1 || break; sleep 0.5; done
-  pgrep -f "/$APP/Contents/MacOS/" >/dev/null 2>&1 && stopp "Appen kjører fortsatt. Avslutt den (Innstillinger → Avslutt) og kjør kommandoen på nytt."
+  for _ in $(seq 1 20); do pgrep -af "/$APP/Contents/MacOS/" >/dev/null 2>&1 || break; sleep 0.5; done
+  pgrep -af "/$APP/Contents/MacOS/" >/dev/null 2>&1 && stopp "Appen kjører fortsatt. Avslutt den (Innstillinger → Avslutt) og kjør kommandoen på nytt."
 fi
 
 if [ -n "${ENKELTREGNSKAP_MAL:-}" ]; then
   MAL="$ENKELTREGNSKAP_MAL"
+elif [ -d "/Applications/$APP" ]; then  # oppdatering: bytt ut den som finnes, ikke lag en kopi til
+  MAL="/Applications"
+elif [ -d "$HOME/Applications/$APP" ]; then
+  MAL="$HOME/Applications"
 elif [ -w /Applications ]; then
   MAL="/Applications"
 else

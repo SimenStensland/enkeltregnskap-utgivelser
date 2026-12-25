@@ -51,7 +51,8 @@ try {
     # Avslutt appen hvis den kjører, så filene kan byttes ut.
     if (Get-Process -Name 'EnkeltRegnskap' -ErrorAction SilentlyContinue) {
         Melding 'Avslutter EnkeltRegnskap som kjører ...'
-        $portFil = Join-Path $env:APPDATA 'EnkeltRegnskap\kjorer.port'
+        $dataMappe = if ($env:DATA_DIR) { $env:DATA_DIR } else { Join-Path $env:APPDATA 'EnkeltRegnskap' }
+        $portFil = Join-Path $dataMappe 'kjorer.port'
         $port = if (Test-Path $portFil) { (Get-Content $portFil -Raw).Trim() } else { '8765' }
         try { Invoke-WebRequest -UseBasicParsing -Method Post "http://127.0.0.1:$port/api/avslutt" | Out-Null } catch { }
         for ($i = 0; $i -lt 20 -and (Get-Process -Name 'EnkeltRegnskap' -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
